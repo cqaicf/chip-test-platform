@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>芯片测试中台 · 核心考点 Demo</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: -apple-system, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+            margin: 0; background: #0f172a; color: #e2e8f0; }
+        header { padding: 24px 32px; background: #1e293b; border-bottom: 1px solid #334155; }
+        header h1 { margin: 0; font-size: 20px; }
+        header p { margin: 6px 0 0; color: #94a3b8; font-size: 13px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; padding: 24px 32px; }
+        .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 18px; }
+        .card h2 { margin: 0 0 4px; font-size: 15px; }
+        .card .tag { color: #38bdf8; font-size: 12px; }
+        .card p.desc { color: #94a3b8; font-size: 12px; margin: 8px 0 12px; line-height: 1.5; }
+        button { background: #2563eb; color: #fff; border: none; padding: 8px 14px; border-radius: 6px;
+            cursor: pointer; font-size: 13px; }
+        button:hover { background: #1d4ed8; }
+        input { background: #0f172a; border: 1px solid #334155; color: #e2e8f0; padding: 7px 10px;
+            border-radius: 6px; font-size: 13px; width: 140px; }
+        pre { background: #0b1220; border: 1px solid #1e293b; border-radius: 6px; padding: 10px;
+            font-size: 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; margin-top: 12px; }
+        .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>芯片测试中台与研发效能数据平台 · 核心考点 Demo</h1>
+    <p>Spring Boot + 内嵌 Redis + H2 ｜ 点击按钮即可触发各考点能力</p>
+</header>
+
+<div class="grid">
+    <div class="card">
+        <span class="tag">考点1</span>
+        <h2>限量凭证安全分发</h2>
+        <p class="desc">Redis 原子计数器 + Lua 脚本 + 机器指纹，防超发/一机一证。</p>
+        <div class="row">
+            <input id="machineId" value="machine-001"/>
+            <button onclick="issue()">领取凭证</button>
+            <button onclick="remaining()">查剩余</button>
+        </div>
+        <pre id="out-license">等待操作…</pre>
+    </div>
+
+    <div class="card">
+        <span class="tag">考点2 / 3</span>
+        <h2>并行采集 + 看板缓存</h2>
+        <p class="desc">CompletableFuture 并行拉取多仓库；看板结果 Redis 缓存（首调慢、再调命中缓存）。</p>
+        <div class="row">
+            <button onclick="collect()">并行采集10仓库</button>
+            <button onclick="moduleRank()">模块代码量排行</button>
+        </div>
+        <pre id="out-stats">等待操作…</pre>
+    </div>
+
+    <div class="card">
+        <span class="tag">考点5</span>
+        <h2>幂等 + 状态机回调</h2>
+        <p class="desc">先下发任务再回调；重复回调被幂等拦截，结果不会被覆盖。</p>
+        <div class="row">
+            <input id="taskId" value="T-1001"/>
+            <button onclick="startTask()">下发任务</button>
+            <button onclick="callback()">回调结果</button>
+        </div>
+        <pre id="out-test">等待操作…</pre>
+    </div>
+
+    <div class="card">
+        <span class="tag">考点6</span>
+        <h2>WebSocket 实时日志</h2>
+        <p class="desc">连接后服务端用独立线程逐行流式推送远程脚本日志。</p>
+        <div class="row">
+            <button onclick="connectWs()">连接并接收日志</button>
+        </div>
+        <pre id="out-ws">未连接…</pre>
+    </div>
+
+    <div class="card">
+        <span class="tag">考点7</span>
+        <h2>并行报表 + 邮件汇总</h2>
+        <p class="desc">三张 Excel 并行生成（POI），完成后作为附件邮件推送。</p>
+        <div class="row">
+            <button onclick="genReport()">生成日报</button>
+        </div>
+        <pre id="out-report">等待操作…</pre>
+    </div>
+</div>
+
+<script>
+    const show = (id, data) => document.getElementById(id).textContent =
+        typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+
+    async function post(url, body) {
+        const opt = { method: 'POST' };
+        if (body !== undefined) { opt.headers = {'Content-Type': 'application/json'}; opt.body = JSON.stringify(body); }
+        return (await fetch(url, opt)).json();
+    }
+    async function get(url) { return (await fetch(url)).json(); }
+
+    async function issue() {
+        const m = document.getElementById('machineId').value;
+        show('out-license', await post('/api/license/issue?machineId=' + encodeURIComponent(m)));
+    }
+    async function remaining() { show('out-license', await get('/api/license/remaining')); }
+
+    async function collect() {
+        const repos = Array.from({length: 10}, (_, i) => 'https://gitlab/repo-' + i);
+        const t = performance.now();
+        const r = await post('/api/code-stats/collect', repos);
+        show('out-stats', '耗时 ' + Math.round(performance.now() - t) + ' ms\n' + JSON.stringify(r.data, null, 2));
+    }
+    async function moduleRank() {
+        const t = performance.now();
+        const r = await get('/api/code-stats/module-rank');
+        show('out-stats', '耗时 ' + Math.round(performance.now() - t) + ' ms\n' + JSON.stringify(r.data, null, 2));
+    }
+
+    async function startTask() {
+        const id = document.getElementById('taskId').value;
+        show('out-test', await post('/api/test/start?taskId=' + id + '&machineId=m1'));
+    }
+    async function callback() {
+        const id = document.getElementById('taskId').value;
+        show('out-test', await post('/api/test/callback', {taskId: id, machineId: 'm1', data: '{"pass":true}'}));
+    }
+
+    function connectWs() {
+        const out = document.getElementById('out-ws');
+        out.textContent = '';
+        const ws = new WebSocket('ws://' + location.host + '/ws/log/job-1');
+        ws.onopen = () => out.textContent += '[connected]\n';
+        ws.onmessage = (e) => out.textContent += e.data + '\n';
+        ws.onclose = () => out.textContent += '[closed]\n';
+    }
+
+    async function genReport() {
+        const t = performance.now();
+        const r = await post('/api/report/generate');
+        show('out-report', '耗时 ' + Math.round(performance.now() - t) + ' ms\n生成附件: ' + JSON.stringify(r.data));
+    }
+</script>
+</body>
+</html>
